@@ -164,6 +164,32 @@ test('candidate windows reject malformed clock inputs and match an explicitly se
   assert.equal(list.value.windows[0].id, find.value.result[0].first.id);
 });
 
+test('quota packages travel over HTTP by code without ever publishing the code on read routes', async t => {
+  const {submit, read, fetchAt} = await web(t);
+  const created = await submit('quota', {station: 'hall', slots: ['hall-a', 'hall-b'], total: 2});
+  assert.equal(created.status, 201);
+  const pack = created.value.pack;
+  assert.equal(created.value.operation, 'quota');
+  const bench = await read('/api/quotas/hall');
+  assert.equal(bench.value.packs.length, 1);
+  assert.equal(Object.hasOwn(bench.value.packs[0], 'code'), false);
+  const staff = await read('/api/quotas/hall?reveal=1');
+  assert.equal(staff.value.packs[0].code, pack.code);
+  const claimed = await submit('book', {role: 'parcel', slot: 'hall-b', quota: pack.code});
+  assert.equal(claimed.status, 201);
+  assert.equal(claimed.value.ticket.group, true);
+  assert.equal(claimed.value.ticket.slot, 'hall-b');
+  for (const path of ['/api/slots/hall?role=parcel', '/api/report/hall', '/api/report/hall/hall-b.txt?from=420&through=420']) {
+    const surface = await fetchAt(path);
+    assert.equal(surface.status, 200);
+    const text = await surface.text();
+    assert.equal(text.includes(pack.code), false, path);
+  }
+  const lookup = await submit('book', {role: 'parcel', slot: 'hall-a', quota: 'QNOPE2345'});
+  assert.equal(lookup.status, 409);
+  assert.equal(lookup.value.code, 'quota_invalid');
+});
+
 test('alternative overview rechecks the preferred position before committing a second independent request', async t => {
   const {read, submit} = await web(t);
   const path = '/api/alternatives?role=parcel&site=grove&start=480&end=540';

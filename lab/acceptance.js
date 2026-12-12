@@ -26,19 +26,25 @@ async function visit(variant) {
     const happened = await walk(page, logger, origin);
     const buckets = phases(happened.requests);
     assert.deepEqual(errors, []);
-    for (const category of ['capacity', 'ticket', 'queue', 'history']) assert.equal(buckets.entry[category], undefined);
+    for (const category of ['capacity', 'quota', 'ticket', 'queue', 'history']) {
+      assert.equal(buckets.entry[category], undefined);
+    }
     assert.ok(happened.requests.filter(row => row.phase === 'choice' && row.category === 'capacity')
       .every(row => row.path === '/api/slots/grove'));
+    assert.ok(happened.requests.some(row => row.phase === 'quota' && row.category === 'quota' && row.status === 200));
+    assert.ok(happened.requests.some(row => row.phase === 'quota' && row.path.startsWith('/api/quotas/hall')));
+    assert.ok(happened.requests.some(row => row.phase === 'quota' && row.path.startsWith('/api/actions/quota')));
     assert.ok(happened.requests.find(row => row.phase === 'history' && row.category === 'history' && row.status === 200));
     assert.equal(happened.end.display.viewport, happened.end.display.content);
     const layout = stability(happened.end.display.layout);
     assert.ok(layout <= .1);
     if (variant === 'split') {
-      for (const [feature, phase] of [['calendar', 'alternatives'], ['suggestions', 'alternatives'], ['ticket', 'booking'], ['staff', 'shift'],
-        ['report', 'summary'], ['history', 'history']]) {
+      for (const [feature, phases] of [['calendar', ['alternatives']], ['suggestions', ['alternatives']],
+        ['ticket', ['booking']], ['staff', ['quota']], ['report', ['summary', 'quota']], ['history', ['history']],
+        ['quota', ['quota']]]) {
         const content = manifest.split.find(item => item.sources.includes('web/' + feature + '.js'));
         assert.ok(content?.url.startsWith('chunks/'));
-        assert.ok(happened.requests.some(row => row.path === '/' + content.url && row.phase === phase), feature);
+        assert.ok(happened.requests.some(row => row.path === '/' + content.url && phases.includes(row.phase)), feature);
       }
     }
     return {outcome: happened.result, buckets, layout, initial: happened.initial,
@@ -53,8 +59,11 @@ async function visit(variant) {
 try {
   const single = await visit('single');
   const split = await visit('split');
+  assert.equal(single.outcome.quota.released, true);
+  assert.equal(single.outcome.quota.releasedRemaining, 1);
   assert.deepEqual(split.outcome, single.outcome);
   assert.ok(split.buckets.entry.script.wire < single.buckets.entry.script.wire * .7);
+  assert.ok(split.buckets.entry.script.wire <= 10500);
   const output = {chromium: browser.version(), standard, single, split};
   if (process.env.VISIT_REPORT) {
     const where = resolve(process.env.VISIT_REPORT);

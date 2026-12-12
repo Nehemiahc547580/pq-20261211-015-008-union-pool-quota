@@ -1,15 +1,15 @@
 import {findStation, slots, span} from './timetable.js';
 import {group, minute, must, quote} from './availability.js';
 
-export function alternatives(tickets, now, input) {
+export function alternatives(tickets, now, input, packs = []) {
   const role = group(input.role);
   const availableFrom = minute(input.start, '最早可到');
   const availableUntil = minute(input.end, '最迟离开');
-  const preferred = input.site === null ? null : findStation(input.site);
-  must(input.site === null || preferred, 'missing_station', '找不到优先服务点', 404);
+  const preferred = input.site === null ? undefined : findStation(input.site);
+  must(input.site === null || input.site === undefined || preferred, 'missing_station', '找不到优先服务点', 404);
   must(availableFrom < availableUntil, 'invalid_window', '预计到场须早于离开', 422);
   const offered = slots.filter(window => window.start >= availableFrom && window.end <= availableUntil)
-    .map(window => ({window, quote: quote(window, tickets, now, role)}));
+    .map(window => ({window, quote: quote(window, tickets, now, role, packs)}));
   const reasons = {role: 0, full: 0, closed: 0};
   const sites = new Map();
   for (const {window, quote} of offered) {

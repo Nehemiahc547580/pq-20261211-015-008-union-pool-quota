@@ -76,9 +76,11 @@ async function calendar(place, pass, initial) {
   try {
     const {selector} = await import('./calendar.js');
     if (signal.aborted) return;
-    selector(work, {place, roles: start.roles, signal, role: pass?.role, active: pass?.slot, initial},
-      (slot, role, reload) => send(signal, pass ? 'move' : 'book',
-        pass ? {slot, key: pass.key, revision: pass.revision} : {slot, role},
+    selector(work, {place, roles: start.roles, signal, role: pass?.role, active: pass?.slot, initial,
+      passKey: pass?.key},
+      (slot, role, reload, code) => send(signal, pass ? 'move' : 'book',
+        pass ? {slot, key: pass.key, revision: pass.revision, ...(code ? {quota: code} : {})}
+          : {slot, role, ...(code ? {quota: code} : {})},
         result => ticket(result.ticket.key), async error => {
           if (['closed', 'full', 'role'].includes(error.code)) await reload();
           if (error.code === 'old_ticket') await ticket(pass.key);
@@ -123,7 +125,18 @@ async function staff() {
   try {
     const kit = await import('./staff.js');
     if (!signal.aborted) await kit.staff(region, start.sites, signal,
-      (operation, data, load) => send(signal, operation, data, load, load), report, assist);
+      (operation, data, load) => send(signal, operation, data, load, load), report, assist, quota);
+  } catch (error) {
+    if (!signal.aborted) region.textContent = error.message;
+  }
+}
+
+async function quota(site) {
+  const signal = screenFor();
+  try {
+    const module = await import('./quota.js');
+    if (!signal.aborted) module.quotaDesk(region, site, signal,
+      (operation, input) => send(signal, operation, input, () => {}, () => {}));
   } catch (error) {
     if (!signal.aborted) region.textContent = error.message;
   }

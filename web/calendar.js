@@ -9,10 +9,14 @@ export function selector(host, settings, choose) {
   role.value = settings.role ?? settings.initial?.role ?? settings.roles[0].key;
   const earliest = el('input', {type: 'time', name: 'start', value: settings.initial && hour(settings.initial.from)});
   const last = el('input', {type: 'time', name: 'end', value: settings.initial && hour(settings.initial.until)});
+  const quota = el('input', {type: 'text', name: 'quota', maxlength: 24, autocomplete: 'off',
+    spellcheck: 'false', 'aria-label': '团体配额码'});
+  const quotaHint = p('持有效团体配额码的职工可在保护期内认领席位；散客不必填写。', {class: 'muted'});
   const from = el('label', {}, '最早可到', earliest);
   const until = el('label', {}, '最迟离开', last);
   const filters = form(load, el('label', {}, '岗位', role), from, until,
-    group(el('button', {type: 'submit', 'data-filter': true}, '查可赴时段')));
+    el('label', {}, '团体配额码（选填）', quota),
+    quotaHint, group(el('button', {type: 'submit', 'data-filter': true}, '查可赴时段')));
   host.replaceChildren(h(2, settings.place.name + ' · 预约时段', {'data-calendar': settings.place.id}),
     panel(filters), busy);
 
@@ -24,6 +28,9 @@ export function selector(host, settings, choose) {
       const value = parseHour(values.get(name));
       if (value) query.set(name, value);
     }
+    const code = String(values.get('quota') ?? '').trim();
+    if (code) query.set('code', code);
+    if (settings.passKey) query.set('key', settings.passKey);
     return query;
   }
 
@@ -36,12 +43,14 @@ export function selector(host, settings, choose) {
     try {
       const data = await call('slots/' + settings.place.id + '?' + makeParams(values), {signal});
       if (signal.aborted) return;
+      if (data.quota) quotaHint.textContent = '本批班次使用团体配额；持码职工可在适用班次内自选。';
       const cards = data.windows.map(entry => {
         const active = settings.active === entry.id;
-        const text = active ? '当前预约' : entry.canBook ? '可预约' : why[entry.reason];
+        const text = active ? '当前预约' : entry.quota && entry.canBook ? '团体配额可约' :
+          entry.canBook ? '可预约' : why[entry.reason];
         const control = button(settings.active ? '改签到此班' : '预约此班', async () => {
           control.disabled = true;
-          await choose(entry.id, role.value, () => load(newest));
+          await choose(entry.id, role.value, () => load(newest), String(quota.value).trim());
           if (!signal.aborted && control.isConnected) control.disabled = false;
         }, {'data-slot': entry.id, disabled: active || !entry.canBook});
         return el('li', {class: 'panel'}, h(3, entry.label), p(text, {class: 'muted'}), group(control));

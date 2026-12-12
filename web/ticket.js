@@ -30,6 +30,7 @@ export function passView(host, ticket, options) {
   host.replaceChildren(panel(h(2, '预约卡'), p(stages[ticket.state], {'data-stage': ticket.state}),
     p(ticket.place.name + ' · ' + ticket.time), p(ticket.place.note),
     p(ticket.roleName),
+    ticket.group ? p('团体配额预约 · 可在本批次班次内改签', {'data-group': 'true'}) : '',
     p(ticket.number === null ? '签到后生成排队号' : '排队号 ' + ticket.number, {'data-queue-number': ticket.number ?? 0}),
     el('p', {}, '到场代码 ', key), ...reminders, group(...commands), confirm));
 }

@@ -26,6 +26,9 @@ select,input {width: 100%; min-width: 0; padding: .35rem; border: 1px solid #5b7
 .timeline {list-style: none; padding: 0;}
 .timeline li {border-top: 1px solid var(--line); padding-block: .5rem;}
 code {overflow-wrap: anywhere;}
+.checks {display: grid; gap: .3rem;}
+.checks .check {display: flex; gap: .5rem; align-items: center; margin: 0;}
+.checks input[type="checkbox"] {width: auto; min-width: 0;}
 @media (max-width: 640px) {
   .grid {grid-template-columns: 1fr;}
   .banner {padding-block: 1.25rem;}

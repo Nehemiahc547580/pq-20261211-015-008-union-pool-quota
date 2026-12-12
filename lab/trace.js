@@ -11,6 +11,7 @@ export function kind(path) {
   if (path.endsWith('/history')) return 'history';
   if (path.startsWith('/api/ticket/')) return 'ticket';
   if (path.startsWith('/api/desk/')) return 'queue';
+  if (path.startsWith('/api/quotas')) return 'quota';
   if (path.endsWith('.js')) return 'script';
   if (path.startsWith('/api/')) return 'api';
   return 'other';

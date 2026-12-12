@@ -2,9 +2,12 @@ import {call} from './api.js';
 import {button, el, form, group, h, hour, p, panel, parseHour} from './parts.js';
 
 function totals(window) {
-  const number = window.booked + window.queued + window.called + window.served;
-  return p('占用 ' + number + ' / ' + window.capacity + ' · ' + (window.isOpen ? '余 ' + window.available : '已开班'),
-    {class: 'muted'});
+  return p('容量 ' + window.capacity + ' · 占用 ' + window.occupied + ' · 散客可约余位 ' + window.available +
+    (window.isOpen ? '' : ' · 已开班'), {class: 'muted'});
+}
+
+function quotaLine(window) {
+  return p('团体配额已认领 ' + window.quotaClaimed + ' · 保护期锁席 ' + window.quotaHeld, {class: 'muted'});
 }
 
 function description(window) {
@@ -35,7 +38,7 @@ export async function report(host, site, signal) {
     const result = await call('report/' + site.id, {signal});
     if (signal.aborted) return;
     records.replaceChildren(p('统计时点 ' + hour(result.now)),
-      ...result.slots.map(item => panel(h(3, item.label), totals(item), description(item),
+      ...result.slots.map(item => panel(h(3, item.label), totals(item), quotaLine(item), description(item),
         p('取消 ' + item.cancelled + ' · 过期 ' + item.expired, {class: 'muted'}),
         group(button('只查此班记录', () => choose(item, result.now), {'data-report-slot': item.id})))));
   }

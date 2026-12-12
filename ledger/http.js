@@ -79,7 +79,10 @@ function get(url, model) {
     role: url.searchParams.get('role'),
     start: parameter(url, 'start'),
     end: parameter(url, 'end'),
+    code: url.searchParams.get('code'),
   });
+  const quotas = path.match(/^\/api\/(?:quotas|quota|packs)\/([a-z]+)$/u);
+  if (quotas) return model.quotas(quotas[1], url.searchParams.get('reveal') === '1');
   const pass = path.match(/^\/api\/ticket\/([a-zA-Z0-9]+)(?:\/(history|arrival))?$/u);
   if (pass) {
     const [, code, mode] = pass;
@@ -99,7 +102,7 @@ export function portal(model, directory) {
     try {
       const url = new URL(request.url, 'http://localhost');
       if (request.method === 'POST') {
-        const operation = url.pathname.match(/^\/api\/actions\/([a-z]+)$/u);
+        const operation = url.pathname.match(/^\/api\/actions\/([a-z_-]+)$/u);
         must(operation, 'missing', '没有这个办理地址', 404);
         const input = await payload(request);
         const result = model.submit(operation[1], request.headers['x-operation'], input);

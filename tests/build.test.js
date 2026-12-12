@@ -13,13 +13,14 @@ test('both release builds ship the identical HTML and all deferred modules are i
   const manifest = await bundle(folder);
   const demand = budget(manifest);
   assert.ok(demand.split.bytes < demand.single.bytes * .7);
+  assert.ok(demand.split.bytes <= 10500);
   assert.ok(demand.split.gzip < demand.single.gzip);
   const {fetchAt} = await web(t, join(folder, 'split'));
   const shell = await fetchAt('/');
   assert.equal(shell.status, 200);
   assert.equal(await shell.text(), await readFile(join(folder, 'single', 'index.html'), 'utf8'));
   const source = manifest.split.find(item => item.url === 'main.js');
-  const targets = ['calendar', 'ticket', 'history', 'staff', 'report', 'suggestions', 'assist'];
+  const targets = ['calendar', 'ticket', 'history', 'staff', 'report', 'suggestions', 'assist', 'quota'];
   for (const target of targets) {
     assert.equal(source.sources.includes('web/' + target + '.js'), false);
     const chunk = manifest.split.find(item => item.sources.includes('web/' + target + '.js'));

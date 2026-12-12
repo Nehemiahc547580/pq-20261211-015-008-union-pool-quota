@@ -70,6 +70,95 @@ async function downloadReport(page) {
   return Buffer.concat(parts).toString('utf8');
 }
 
+async function quotaPackage(page) {
+  await page.getByRole('button', {name: '现场工作台'}).click();
+  await marked(page, 'desk', 'grove').waitFor();
+  await page.getByLabel('当前服务点').selectOption('hall');
+  await marked(page, 'desk', 'hall').waitFor();
+  await tap(page, 'quota');
+  await page.getByRole('heading', {name: /团体配额/u}).waitFor();
+  await marked(page, 'quota-slot', 'hall-a').check();
+  await marked(page, 'quota-slot', 'hall-b').check();
+  await page.getByLabel('总配额人数').fill('2');
+  const created = await result(page, 'quota', marked(page, 'quota-create'));
+  const pack = created.pack;
+  await marked(page, 'quota-code', pack.id).waitFor();
+  const label = await marked(page, 'quota-code', pack.id).textContent();
+  const code = label.replace(/^配额码\s*/u, '').trim();
+  assert.match(code, /^Q[A-Z2-9]{8}$/u);
+  assert.equal(pack.unclaimed, 2);
+  return {pack, code};
+}
+
+async function quotaFlow(page, origin, pack, code) {
+  const request = page.request;
+  const send = (id, body) => request.post(origin + '/api/actions/book', {
+    headers: {'x-operation': id}, data: body,
+  });
+  // walk-ins may fill the earlier shift, but the later protected shift is conserved for the pack
+  const earlier = await send('quota-public-earlier', {role: 'parcel', slot: 'hall-a'});
+  assert.equal(earlier.status(), 201, await earlier.text());
+  const blocked = await send('quota-public-later', {role: 'parcel', slot: 'hall-b'});
+  assert.equal(blocked.status(), 409);
+  assert.equal((await blocked.json()).code, 'full');
+  // a valid code claims the held later seat even though the public view is closed off
+  const claimLater = await send('quota-member-later', {role: 'parcel', slot: 'hall-b', quota: code});
+  assert.equal(claimLater.status(), 201, await claimLater.text());
+  const claimedLater = (await claimLater.json()).ticket;
+  assert.equal(claimedLater.group, true);
+  // leaving the package returns its one quota to the still-open pack
+  const outside = await request.post(origin + '/api/actions/move', {
+    headers: {'x-operation': 'quota-member-outside'},
+    data: {slot: 'hall-c', key: claimedLater.key, revision: claimedLater.revision},
+  });
+  assert.equal(outside.status(), 201, await outside.text());
+  const moved = (await outside.json()).ticket;
+  assert.equal(moved.group, false);
+  const quotaState = await request.get(origin + '/api/quotas/hall?reveal=1');
+  const stored = (await quotaState.json()).packs.find(item => item.id === pack.id);
+  assert.equal(stored.unclaimed, 2);
+  const reclaim = await send('quota-member-again', {role: 'parcel', slot: 'hall-b', quota: code});
+  assert.equal(reclaim.status(), 201, await reclaim.text());
+  assert.equal((await reclaim.json()).ticket.group, true);
+  const after = await request.get(origin + '/api/quotas/hall?reveal=1');
+  const current = (await after.json()).packs.find(item => item.id === pack.id);
+  assert.equal(current.unclaimed, 1);
+  return {first: (await earlier.json()).ticket, later: claimedLater, moved,
+    state: {unclaimed: current.unclaimed, claimed: current.claimed}};
+}
+
+async function quotaReport(page) {
+  await page.getByRole('button', {name: '现场工作台'}).click();
+  await marked(page, 'desk', 'grove').waitFor();
+  await page.getByLabel('当前服务点').selectOption('hall');
+  await marked(page, 'desk', 'hall').waitFor();
+  await tap(page, 'report');
+  await tap(page, 'report-slot', 'hall-b');
+  const trigger = page.waitForEvent('download');
+  await page.getByRole('link', {name: '下载本班小结'}).click();
+  const file = await trigger;
+  const input = await file.createReadStream();
+  const parts = [];
+  for await (const piece of input) parts.push(piece);
+  assert.equal(file.suggestedFilename(), 'hall-b.txt');
+  return Buffer.concat(parts).toString('utf8');
+}
+
+async function releasePackage(page, pack) {
+  await page.getByRole('button', {name: '现场工作台'}).click();
+  await marked(page, 'desk', 'grove').waitFor();
+  await page.getByLabel('当前服务点').selectOption('hall');
+  await marked(page, 'desk', 'hall').waitFor();
+  await tap(page, 'quota');
+  const target = page.locator('[data-release="' + pack.id + '"]');
+  await target.waitFor();
+  const body = await result(page, 'quota-release', target);
+  assert.equal(body.pack.released, true);
+  assert.equal(body.pack.unclaimed, 0);
+  assert.equal(body.pack.releasedRemaining, 1);
+  return body.pack;
+}
+
 async function takeOther(client, origin) {
   const response = await client.post(origin + '/api/actions/book', {
     headers: {'x-operation': 'competing-worker'},
@@ -84,6 +173,20 @@ export async function walk(page, monitor, origin) {
   await marked(page, 'site', 'grove').waitFor();
   const initial = await monitor.metrics();
   const competition = await compareOffers(page, origin, monitor);
+  monitor.boundary('quota');
+  const {pack, code} = await quotaPackage(page);
+  const reservedQuota = await quotaFlow(page, origin, pack, code);
+  const released = await releasePackage(page, pack);
+  const quotaSheet = await quotaReport(page);
+  assert.match(quotaSheet, /物理容量 2 · 当前占用 1 · 散客可约余位 1/u);
+  assert.match(quotaSheet, /团体配额已认领 1 · 团体配额锁席 0 · 团体配额释出 1/u);
+  const tally = quotaSheet.split('\n\n')[1];
+  assert.match(tally, /团体配额认领 2/u);
+  assert.match(tally, /团体配额退回 1/u);
+  assert.doesNotMatch(quotaSheet, /Q[A-Z2-9]{8}/u);
+  const opened = await page.request.get(origin + '/api/slots/hall?role=parcel&start=480&end=540');
+  const windows = (await opened.json()).windows;
+  assert.equal(windows.find(item => item.id === 'hall-a').canBook, true);
   monitor.boundary('choice');
   await tap(page, 'site', 'grove');
   await marked(page, 'calendar', 'grove').waitFor();
@@ -140,5 +243,9 @@ export async function walk(page, monitor, origin) {
   await marked(page, 'history-event', 'finish').waitFor();
   const actions = await page.locator('[data-history-event]').allTextContents();
   return {initial, end: await monitor.metrics(), requests: monitor.rows(),
-    result: {competition, actions, first: first.number, second: second.number, stage: ended.state, summary: output}};
+    result: {competition, actions, first: first.number, second: second.number, stage: ended.state, summary: output,
+      quota: {blocked: 409, claimed: reservedQuota.later.group,
+        moved: reservedQuota.moved.group, returnedToPack: reservedQuota.state.unclaimed,
+        released: released.released, releasedRemaining: released.releasedRemaining,
+        sheet: quotaSheet}}};
 }

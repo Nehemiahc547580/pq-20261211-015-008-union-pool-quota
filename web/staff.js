@@ -15,7 +15,7 @@ function line(row, site, send, command, disabled) {
   return entry;
 }
 
-export async function staff(host, sites, scope, changed, openReport, assist) {
+export async function staff(host, sites, scope, changed, openReport, assist, openQuota) {
   const picker = el('select', {name: 'staff-site'}, ...sites.map(item => option(item.id, item.name)));
   const now = el('input', {name: 'minute', type: 'time', required: true});
   const queues = el('div', {'aria-live': 'polite'});
@@ -24,7 +24,8 @@ export async function staff(host, sites, scope, changed, openReport, assist) {
   host.replaceChildren(h(2, '现场工作台'), p('本机合成演示'),
     panel(el('label', {}, '当前服务点', picker), clock, group(button('刷新现场队列', reload, {class: 'alt'}),
       button('协助签到', () => assist(sites.find(item => item.id === picker.value)), {'data-assist': true, class: 'alt'}),
-      button('班次小结', () => openReport(sites.find(item => item.id === picker.value)), {'data-report': true, class: 'alt'}))),
+      button('班次小结', () => openReport(sites.find(item => item.id === picker.value)), {'data-report': true, class: 'alt'}),
+      button('团体配额包', () => openQuota(sites.find(item => item.id === picker.value)), {'data-quota': true, class: 'alt'}))),
     queues);
   let local;
   picker.addEventListener('change', reload);
